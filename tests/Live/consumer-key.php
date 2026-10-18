@@ -36,5 +36,5 @@ foreach ($rules as $rule) {
     echo '  '.$rule->method->value.' '.$rule->path.PHP_EOL;
 }
 
-echo PHP_EOL.'1. Validate the key at: '.$credential->validationUrl.PHP_EOL;
+echo PHP_EOL.'1. Validate the key, logged in with the account of '.$config['OVH_LIVE_DOMAIN'].', at: '.$credential->validationUrl.PHP_EOL;
 echo '2. Then set it in .env: OVH_CONSUMER_KEY='.$credential->consumerKey.PHP_EOL;

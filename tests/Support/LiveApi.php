@@ -19,7 +19,7 @@ use Saloon\Http\PendingRequest;
  * package (see .env.example), a variable of the environment taking precedence over the file.
  *
  * The live tests only read: the connector lets through the GET requests on the routes they need, and refuses to
- * run with a consumer key that can write or read the transfer code of the test domain.
+ * run with a consumer key that can write, read the transfer code of the test domain, or lacks a rule they need.
  */
 final class LiveApi
 {
@@ -86,7 +86,9 @@ final class LiveApi
         $ovh->middleware()->onRequest(self::guard($config['OVH_LIVE_DOMAIN']));
 
         $rules = $ovh->get('/auth/currentCredential')->json('rules');
-        self::assertReadOnly(\is_array($rules) ? $rules : throw new LogicException('The rules of the consumer key cannot be read.'), $config['OVH_LIVE_DOMAIN']);
+        $rules = \is_array($rules) ? $rules : throw new LogicException('The rules of the consumer key cannot be read.');
+        self::assertReadOnly($rules, $config['OVH_LIVE_DOMAIN']);
+        self::assertGranted($rules, $config['OVH_LIVE_DOMAIN']);
 
         return self::$ovh = $ovh;
     }
@@ -151,17 +153,8 @@ final class LiveApi
     {
         $transferCode = '/domain/'.$domain.'/authInfo';
 
-        foreach ($rules as $rule) {
-            $method = \is_array($rule) ? $rule['method'] ?? null : null;
-            $path = \is_array($rule) ? $rule['path'] ?? null : null;
-
-            if (! \is_string($method) || ! \is_string($path)) {
-                throw new LogicException('The consumer key of the live tests holds a rule that cannot be read.');
-            }
-
-            $pattern = '#^'.str_replace('\*', '.*', preg_quote($path, '#')).'$#';
-
-            if ($method !== 'GET' || preg_match($pattern, $transferCode) === 1) {
+        foreach (self::readRules($rules) as [$method, $path]) {
+            if ($method !== 'GET' || preg_match(self::pattern($path), $transferCode) === 1) {
                 throw new LogicException(\sprintf(
                     'The consumer key of the live tests must be read only, without the transfer code: rule "%s %s" refused. Request one with php tests/Live/consumer-key.php.',
                     $method,
@@ -169,5 +162,60 @@ final class LiveApi
                 ));
             }
         }
+    }
+
+    /**
+     * Refuse a consumer key lacking a rule of accessRules(), such as the one the token creation page hands out with
+     * the application keys: the live tests would all fail with a 403 "This call has not been granted".
+     *
+     * @param  array<array-key, mixed>  $rules  the "rules" of GET /auth/currentCredential
+     *
+     * @throws LogicException
+     */
+    public static function assertGranted(array $rules, string $domain): void
+    {
+        $granted = self::readRules($rules);
+        $missing = array_filter(
+            self::accessRules($domain),
+            static fn (AccessRule $expected): bool => ! array_any(
+                $granted,
+                static fn (array $rule): bool => $rule[0] === $expected->method->value && preg_match(self::pattern($rule[1]), $expected->path) === 1,
+            ),
+        );
+
+        if ($missing !== []) {
+            throw new LogicException(\sprintf(
+                'The consumer key of the live tests lacks %s. Request one with php tests/Live/consumer-key.php: the consumer key of the token creation page only holds the rights typed on that page.',
+                implode(', ', array_map(static fn (AccessRule $rule): string => \sprintf('"%s %s"', $rule->method->value, $rule->path), $missing)),
+            ));
+        }
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $rules  the "rules" of GET /auth/currentCredential
+     * @return list<array{string, string}> the method and path of each rule
+     *
+     * @throws LogicException
+     */
+    private static function readRules(array $rules): array
+    {
+        return array_values(array_map(static function (mixed $rule): array {
+            $method = \is_array($rule) ? $rule['method'] ?? null : null;
+            $path = \is_array($rule) ? $rule['path'] ?? null : null;
+
+            if (! \is_string($method) || ! \is_string($path)) {
+                throw new LogicException('The consumer key of the live tests holds a rule that cannot be read.');
+            }
+
+            return [$method, $path];
+        }, $rules));
+    }
+
+    /**
+     * Regular expression of the path of an access rule, "*" standing for any characters.
+     */
+    private static function pattern(string $path): string
+    {
+        return '#^'.str_replace('\*', '.*', preg_quote($path, '#')).'$#';
     }
 }

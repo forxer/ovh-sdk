@@ -68,3 +68,34 @@ it('refuses a consumer key that is not read only', function (array $rule) {
     'a deletion' => [['method' => 'DELETE', 'path' => '/domain/zone/example.com/record/*']],
     'a malformed rule' => [['method' => 'GET']],
 ]);
+
+it('accepts a consumer key holding every access rule it requests', function () {
+    LiveApi::assertGranted(array_map(fn (AccessRule $rule) => $rule->toArray(), LiveApi::accessRules('example.com')), 'example.com');
+})->throwsNoExceptions();
+
+it('accepts a wider rule covering the access rules it requests', function () {
+    $rules = [
+        ['method' => 'GET', 'path' => '/auth/currentCredential'],
+        ['method' => 'GET', 'path' => '/domain'],
+        ['method' => 'GET', 'path' => '/domain/example.com'],
+        ['method' => 'GET', 'path' => '/domain/example.com/serviceInfos'],
+        ['method' => 'GET', 'path' => '/domain/zone'],
+        ['method' => 'GET', 'path' => '/domain/zone/*'],
+    ];
+
+    LiveApi::assertGranted($rules, 'example.com');
+})->throwsNoExceptions();
+
+it('refuses a consumer key missing an access rule it requests', function (array $rules) {
+    expect(fn () => LiveApi::assertGranted($rules, 'example.com'))
+        ->toThrow(LogicException::class, 'Request one with php tests/Live/consumer-key.php');
+})->with([
+    'the key of the token creation page' => [[['method' => 'GET', 'path' => '/auth/currentCredential']]],
+    'the key of another domain' => [array_map(fn (AccessRule $rule) => $rule->toArray(), LiveApi::accessRules('example.org'))],
+    'no rule' => [[]],
+]);
+
+it('names the access rules the consumer key misses', function () {
+    expect(fn () => LiveApi::assertGranted([['method' => 'GET', 'path' => '/auth/currentCredential'], ['method' => 'GET', 'path' => '/domain']], 'example.com'))
+        ->toThrow(LogicException::class, 'The consumer key of the live tests lacks "GET /domain/example.com", "GET /domain/example.com/serviceInfos", "GET /domain/zone", "GET /domain/zone/example.com", "GET /domain/zone/example.com/*".');
+});

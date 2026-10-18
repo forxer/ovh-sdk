@@ -231,14 +231,15 @@ composer test:live
 
 ### Setting it up
 
-1. Copy `.env.example` to `.env` (git ignores it), then set `OVH_APPLICATION_KEY`, `OVH_APPLICATION_SECRET` and `OVH_LIVE_DOMAIN`, a domain of the account whose DNS zone is hosted by OVHcloud.
-2. Request a consumer key restricted to this domain, in read only:
+1. Copy `.env.example` to `.env` (git ignores it), then set `OVH_LIVE_DOMAIN`: a domain registered with OVHcloud, whose DNS zone, of the same name, OVHcloud hosts too.
+2. Declare an application on the token creation page of your region (see "Getting the application key and secret" in [Authentication](./authentication.md)), logged in with the account of the domain, then set `OVH_APPLICATION_KEY` and `OVH_APPLICATION_SECRET` in `.env`. Leave out the consumer key this page also gives: it only holds the rights typed on the page, and the live tests refuse it.
+3. Request the consumer key of the live tests, restricted to the domain, in read only:
 
    ```bash
    php tests/Live/consumer-key.php
    ```
 
-3. Validate the key at the printed URL, choosing its validity, then set `OVH_CONSUMER_KEY` in `.env`.
+4. Validate the key at the printed URL, logged in with the account of the domain and choosing its validity, then set `OVH_CONSUMER_KEY` in `.env`. Once the key expires, run the script again.
 
 A variable of the environment takes precedence over `.env`. Without the four variables, the live tests are skipped.
 
@@ -247,6 +248,7 @@ The key gets `GET` access to the routes the live tests read, and nothing else: `
 ### Safeguards
 
 - Before any other request, the suite reads the rules of the consumer key (`GET /auth/currentCredential`) and refuses to go on when one of them is not a `GET`, or reaches the transfer code of the test domain. Never reuse the consumer key of an application, which can usually write.
+- It also refuses a consumer key lacking one of the rules the script requests, and names the missing rules: otherwise, every live test would fail with a 403 `This call has not been granted`. That is what the consumer key of the token creation page gives.
 - Every request goes through a middleware that refuses, before sending, anything but a `GET` on the routes above.
 
 ### What it checks
